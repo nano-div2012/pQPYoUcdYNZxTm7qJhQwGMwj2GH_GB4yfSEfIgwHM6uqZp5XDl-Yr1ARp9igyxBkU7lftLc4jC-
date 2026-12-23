@@ -1,11 +1,143 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <meta http-equiv="Refresh" content="0; url='https://example.com/'" />
-    <script>window.location.replace("https://example.com/");</script>
-</head>
-<body style="margin:0;padding:0;background-color:#ffffff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;">
-    Redirecting...
-</body>
-</html>
+from pathlib import Path
+p=Path("/mnt/data/wanzz_work/WanzzStudio_Pro/app/src/main/java/com/wanzz/studio/MainActivity.kt")
+s=p.read_text()
+s=s.replace("import java.io.FileOutputStream\n", "import java.io.FileOutputStream\nimport org.json.JSONObject\n")
+s=s.replace('    var exportBusy by remember { mutableStateOf(false) }\n', '''    var exportBusy by remember { mutableStateOf(false) }
+    var reverb by remember { mutableFloatStateOf(0.12f) }
+    var delay by remember { mutableFloatStateOf(0.08f) }
+    var tone by remember { mutableFloatStateOf(0.50f) }
+
+    fun saveProject() {
+        try {
+            val obj = JSONObject().apply {
+                put("version", 1); put("bpm", bpm)
+                put("steps", drumSteps.sorted().joinToString(","))
+                put("notes", selectedNotes.sorted().joinToString(","))
+                put("kick", kickEnabled); put("snare", snareEnabled); put("hat", hatEnabled)
+                put("audioUri", audioUri?.toString() ?: "")
+                put("audioName", audioName)
+                put("reverb", reverb.toDouble()); put("delay", delay.toDouble()); put("tone", tone.toDouble())
+            }
+            File(context.filesDir, "WanzzStudioProject.json").writeText(obj.toString(2))
+            status = "Project saved"
+        } catch (e: Exception) { status = "Save failed: ${e.message}" }
+    }
+
+    fun loadProject() {
+        try {
+            val f = File(context.filesDir, "WanzzStudioProject.json")
+            if (!f.exists()) { status = "No saved project"; return }
+            val obj = JSONObject(f.readText())
+            bpm = obj.optInt("bpm", 128).coerceIn(40, 240)
+            drumSteps = obj.optString("steps", "").split(",").mapNotNull { it.toIntOrNull() }.toSet()
+            selectedNotes = obj.optString("notes", "").split(",").mapNotNull { it.toIntOrNull() }.toSet()
+            kickEnabled = obj.optBoolean("kick", true); snareEnabled = obj.optBoolean("snare", true)
+            hatEnabled = obj.optBoolean("hat", true)
+            audioName = obj.optString("audioName", "No audio imported")
+            audioUri = obj.optString("audioUri", "").takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            reverb = obj.optDouble("reverb", .12).toFloat().coerceIn(0f, 1f)
+            delay = obj.optDouble("delay", .08).toFloat().coerceIn(0f, 1f)
+            tone = obj.optDouble("tone", .5).toFloat().coerceIn(0f, 1f)
+            status = "Project loaded"
+        } catch (e: Exception) { status = "Load failed: ${e.message}" }
+    }
+''')
+s=s.replace('''                Spacer(Modifier.width(16.dp))
+                listOf("File", "Edit", "View", "Options", "Tools").forEach {
+                    Text(it, color = MUTED, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                }
+''','''                Spacer(Modifier.width(12.dp))
+                TinyButton("Save") { saveProject() }
+                TinyButton("Load") { loadProject() }
+                listOf("File", "Edit", "View", "Tools").forEach {
+                    Text(it, color = MUTED, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                }
+''')
+s=s.replace('''                            AudioEngine.playPattern(bpm, drumSteps, selectedNotes, kickEnabled, snareEnabled, hatEnabled)
+''','''                            AudioEngine.playPattern(bpm, drumSteps, selectedNotes, kickEnabled, snareEnabled, hatEnabled, reverb, delay, tone)
+''')
+s=s.replace('''                        "Mixer" -> MixerPanel(Modifier.weight(1f))
+''','''                        "Mixer" -> MixerPanel(Modifier.weight(1f), reverb, { reverb = it }, delay, { delay = it }, tone, { tone = it })
+''')
+s=s.replace('''                                    kickEnabled, snareEnabled, hatEnabled)
+''','''                                    kickEnabled, snareEnabled, hatEnabled, reverb, delay, tone)
+''')
+s=s.replace('''@Composable fun MixerPanel(modifier: Modifier = Modifier) {
+    Column(modifier.background(PANEL, RoundedCornerShape(5.dp))) {
+        SectionTitle("MIXER  —  Channel strips")
+        Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (1..12).forEach { ch ->
+                var vol by remember { mutableFloatStateOf(if (ch == 1) .85f else .65f) }
+                Column(Modifier.width(62.dp).fillMaxHeight().background(PANEL2, RoundedCornerShape(4.dp)).padding(5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (ch == 1) "Master" else "Insert $ch", color = if (ch == 1) ORANGE else TXT, fontSize = 9.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Slider(value = vol, onValueChange = { vol = it }, modifier = Modifier.weight(1f).width(42.dp))
+                    Text("${(vol * 100).toInt()}%", color = MUTED, fontSize = 8.sp)
+                    Text("●", color = GREEN, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+''','''@Composable fun MixerPanel(
+    modifier: Modifier = Modifier,
+    reverb: Float, onReverb: (Float) -> Unit,
+    delay: Float, onDelay: (Float) -> Unit,
+    tone: Float, onTone: (Float) -> Unit
+) {
+    Column(modifier.background(PANEL, RoundedCornerShape(5.dp)).padding(12.dp)) {
+        SectionTitle("MIXER / MASTER FX")
+        Text("Master tone / brightness", color = TXT, fontSize = 11.sp)
+        Slider(value = tone, onValueChange = onTone)
+        Text("Reverb amount", color = TXT, fontSize = 11.sp)
+        Slider(value = reverb, onValueChange = onReverb)
+        Text("Delay amount", color = TXT, fontSize = 11.sp)
+        Slider(value = delay, onValueChange = onDelay)
+        Text("FX ini diterapkan ke hasil pattern synth saat playback dan export WAV.", color = MUTED, fontSize = 10.sp)
+    }
+}
+''')
+s=s.replace('''    fun playPattern(bpm: Int, steps: Set<Int>, notes: Set<Int>, kick: Boolean, snare: Boolean, hat: Boolean) {
+        stopRequested = false
+        val data = synth(bpm, steps, notes, kick, snare, hat)
+''','''    fun playPattern(bpm: Int, steps: Set<Int>, notes: Set<Int>, kick: Boolean, snare: Boolean, hat: Boolean,
+                    reverb: Float, delay: Float, tone: Float) {
+        stopRequested = false
+        val data = synth(bpm, steps, notes, kick, snare, hat, reverb, delay, tone)
+''')
+s=s.replace('''    fun renderWav(dir: File, bpm: Int, steps: Set<Int>, notes: Set<Int>, kick: Boolean, snare: Boolean, hat: Boolean): File {
+        val pcm = synth(bpm, steps, notes, kick, snare, hat)
+''','''    fun renderWav(dir: File, bpm: Int, steps: Set<Int>, notes: Set<Int>, kick: Boolean, snare: Boolean, hat: Boolean,
+                  reverb: Float, delay: Float, tone: Float): File {
+        val pcm = synth(bpm, steps, notes, kick, snare, hat, reverb, delay, tone)
+''')
+s=s.replace('''    private fun synth(bpm: Int, steps: Set<Int>, notes: Set<Int>, kick: Boolean, snare: Boolean, hat: Boolean): ShortArray {
+''','''    private fun synth(bpm: Int, steps: Set<Int>, notes: Set<Int>, kick: Boolean, snare: Boolean, hat: Boolean,
+                      reverb: Float = 0f, delay: Float = 0f, tone: Float = .5f): ShortArray {
+''')
+s=s.replace('''        return ShortArray(frames * 2) { idx ->
+            val sample = (mix[idx / 2].coerceIn(-1f, 1f) * 32767f).toInt()
+            sample.toShort()
+        }
+''','''        // Lightweight master DSP: one-tap tempo delay, feedback reverb and tone tilt.
+        val delayFrames = (sr * beat * 0.5).toInt().coerceAtLeast(1)
+        val delayGain = delay.coerceIn(0f, 1f) * .42f
+        val roomFrames = (sr * .037).toInt()
+        val roomGain = reverb.coerceIn(0f, 1f) * .28f
+        val bright = .55f + tone.coerceIn(0f, 1f) * .9f
+        var previous = 0f
+        for (i in mix.indices) {
+            var v = mix[i]
+            if (i >= delayFrames) v += mix[i - delayFrames] * delayGain
+            if (i >= roomFrames) v += mix[i - roomFrames] * roomGain
+            val high = v - previous
+            previous = v
+            mix[i] = (previous + high * (bright - .8f)).coerceIn(-1.2f, 1.2f)
+        }
+        return ShortArray(frames * 2) { idx ->
+            (mix[idx / 2].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        }
+''')
+p.write_text(s)
+print("Updated source:", p, "bytes:", p.stat().st_size)
